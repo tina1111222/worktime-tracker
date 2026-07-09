@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>코어근무제 타임매니저</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --text:#1c1e21; --sub:#6b7280;
+    --border:#e5e7eb; --accent:#3b6ef6; --green:#1a9c5c; --green-bg:#e7f8ef;
+    --red:#e0433c; --red-bg:#fdeceb; --amber:#b8860b; --amber-bg:#fff6e0;
+    --today-bg:#eef3ff;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#15171b; --card:#1e2126; --text:#eceef1; --sub:#9aa3af;
+      --border:#2c3036; --accent:#6d94ff; --green:#3ddc84; --green-bg:#123024;
+      --red:#ff6b64; --red-bg:#3a1a19; --amber:#e0b13e; --amber-bg:#3a2f10;
+      --today-bg:#1b2436;
+    }
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; padding:16px; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI",Roboto,sans-serif;
+    max-width:720px; margin-inline:auto; padding-bottom:90px;
+  }
+  h1{font-size:19px; margin:4px 0 16px; text-align:center;}
+  .card{
+    background:var(--card); border:1px solid var(--border); border-radius:14px;
+    padding:16px; margin-bottom:14px;
+  }
+  .month-nav{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;}
+  .month-nav button{
+    background:none; border:1px solid var(--border); border-radius:8px; color:var(--text);
+    font-size:16px; padding:6px 12px; cursor:pointer;
+  }
+  .month-nav .label{font-size:16px; font-weight:600;}
+  .summary-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .summary-item{padding:10px; border-radius:10px; background:var(--bg);}
+  .summary-item .lbl{font-size:12px; color:var(--sub); margin-bottom:4px;}
+  .summary-item .val{font-size:17px; font-weight:700;}
+  .balance-box{
+    margin-top:10px; padding:12px; border-radius:10px; text-align:center; font-size:15px; font-weight:600;
+  }
+  .pos{color:var(--green); background:var(--green-bg);}
+  .neg{color:var(--red); background:var(--red-bg);}
+  .zero{color:var(--sub); background:var(--bg);}
+  .today-card h2{font-size:15px; margin:0 0 10px;}
+  .today-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px;}
+  .today-row label{font-size:13px; color:var(--sub); min-width:52px;}
+  input[type=time]{
+    font-size:15px; padding:6px 8px; border-radius:8px; border:1px solid var(--border);
+    background:var(--card); color:var(--text); width:145px;
+  }
+  .now-btn{
+    background:var(--accent); color:#fff; border:none; border-radius:8px;
+    padding:7px 10px; font-size:12px; cursor:pointer;
+  }
+  .result-box{
+    margin-top:6px; padding:12px; border-radius:10px; background:var(--bg); font-size:14px; line-height:1.7;
+  }
+  .result-box .big{font-size:20px; font-weight:700; color:var(--accent);}
+  .warn{color:var(--amber); font-size:13px; margin-top:4px;}
+  .table-scroll{overflow-x:auto;}
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  th,td{padding:7px 4px; text-align:center; border-bottom:1px solid var(--border); white-space:nowrap;}
+  th{color:var(--sub); font-weight:500; font-size:12px;}
+  tr.today{background:var(--today-bg);}
+  tr.weekend td{color:var(--sub);}
+  td input[type=time]{width:118px; padding:4px; font-size:13px;}
+  td.diff-pos{color:var(--green); font-weight:600;}
+  td.diff-neg{color:var(--red); font-weight:600;}
+  .off-toggle{
+    width:20px; height:20px; cursor:pointer;
+  }
+  .footnote{font-size:12px; color:var(--sub); text-align:center; margin-top:18px; line-height:1.6;}
+  .weekday-label{font-size:11px;}
+  .sticky-balance{
+    position:fixed; left:0; right:0; bottom:0; z-index:10;
+    padding:10px 16px calc(10px + env(safe-area-inset-bottom));
+    text-align:center; font-size:15px; font-weight:700;
+    border-top:1px solid var(--border);
+    background:var(--card);
+  }
+  .sticky-balance.pos{color:var(--green); background:var(--green-bg);}
+  .sticky-balance.neg{color:var(--red); background:var(--red-bg);}
+  .sticky-balance.zero{color:var(--sub); background:var(--card);}
+</style>
+</head>
+<body>
+
+<h1>⏱ 코어근무제 타임매니저</h1>
+
+<div class="card month-nav">
+  <button id="prevMonth">◀</button>
+  <div class="label" id="monthLabel"></div>
+  <button id="nextMonth">▶</button>
+</div>
+
+<div class="card">
+  <div class="summary-grid">
+    <div class="summary-item">
+      <div class="lbl">이번 달 목표 (전체 근무일)</div>
+      <div class="val" id="monthTarget">-</div>
+    </div>
+    <div class="summary-item">
+      <div class="lbl">지금까지 실제 근무</div>
+      <div class="val" id="monthActual">-</div>
+    </div>
+  </div>
+  <div class="balance-box zero" id="balanceBox">어제까지 누적: -</div>
+</div>
+
+<div class="card today-card" id="todayCard" style="display:none">
+  <h2>오늘 (<span id="todayDateLabel"></span>) 안내</h2>
+  <div class="today-row">
+    <label>출근</label>
+    <input type="time" id="todayIn">
+    <button class="now-btn" id="setNowBtn">지금 시각</button>
+  </div>
+  <div class="result-box" id="todayResult">출근 시간을 입력하면 퇴근 가능 시간을 계산해드려요.</div>
+</div>
+
+<div class="card">
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>날짜</th><th>요일</th><th>휴무</th><th>출근</th><th>퇴근</th><th>근무</th><th>여유/부족</th>
+        </tr>
+      </thead>
+      <tbody id="daysBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="footnote">
+  기준: 1일 8시간 근무 (휴게 1시간 포함 9시간) · 코어타임 11:00~16:00 필수 · 월 단위 정산<br>
+  데이터는 이 브라우저에만 저장됩니다 (다른 기기/브라우저와 공유되지 않음)
+</div>
+
+<div class="sticky-balance zero" id="stickyBalance">이번 달 누적: -</div>
+
+<script>
+const WORK_MIN = 8*60;
+const BREAK_MIN = 60;
+const CORE_START = 11*60;
+const CORE_END = 16*60;
+const WEEKDAYS = ['일','월','화','수','목','금','토'];
+
+let viewYear, viewMonth; // viewMonth: 0-11
+const today = new Date();
+viewYear = today.getFullYear();
+viewMonth = today.getMonth();
+
+function pad(n){ return String(n).padStart(2,'0'); }
+function dateKey(y,m,d){ return `${y}-${pad(m+1)}-${pad(d)}`; }
+function storageKey(y,m){ return `worktime_${y}-${pad(m+1)}`; }
+function toMin(hhmm){ if(!hhmm) return null; const [h,m]=hhmm.split(':').map(Number); return h*60+m; }
+function toHHMM(min){
+  min = Math.round(min);
+  const h = Math.floor(min/60), m = min%60;
+  return `${pad(h)}:${pad(m)}`;
+}
+function fmtHM(min){
+  const sign = min<0 ? '-' : '';
+  min = Math.abs(Math.round(min));
+  const h = Math.floor(min/60), m = min%60;
+  return `${sign}${h}시간${m>0? ' '+m+'분':''}`;
+}
+function isWeekend(y,m,d){
+  const wd = new Date(y,m,d).getDay();
+  return wd===0 || wd===6;
+}
+
+// 매년 날짜가 고정인 공휴일 (MM-DD). fromYear가 있으면 그 해부터만 적용.
+const FIXED_HOLIDAYS = [
+  {md:'01-01', name:'신정'},
+  {md:'03-01', name:'삼일절'},
+  {md:'05-01', name:'근로자의날'},
+  {md:'05-05', name:'어린이날'},
+  {md:'06-06', name:'현충일'},
+  {md:'07-17', name:'제헌절', fromYear:2026}, // 2026년부터 18년 만에 공휴일 부활
+  {md:'08-15', name:'광복절'},
+  {md:'10-03', name:'개천절'},
+  {md:'10-09', name:'한글날'},
+  {md:'12-25', name:'크리스마스'},
+];
+
+// 음력 기반 공휴일(설날/추석/부처님오신날)과 대체공휴일, 임시공휴일 등은 해마다 날짜가 달라 연도별로 직접 등록.
+// 새해가 되면 이 목록을 업데이트해야 합니다.
+const YEARLY_HOLIDAYS = {
+  2026: {
+    '02-16':'설날 연휴', '02-17':'설날', '02-18':'설날 연휴',
+    '03-02':'대체공휴일(삼일절)',
+    '05-24':'부처님오신날', '05-25':'대체공휴일(부처님오신날)',
+    '06-03':'전국동시지방선거',
+    '08-17':'대체공휴일(광복절)',
+    '09-24':'추석 연휴', '09-25':'추석', '09-26':'추석 연휴',
+    '10-05':'대체공휴일(개천절)',
+  },
+};
+
+function getHolidayName(y,m,d){
+  const md = `${pad(m+1)}-${pad(d)}`;
+  const yearly = YEARLY_HOLIDAYS[y];
+  if(yearly && yearly[md]) return yearly[md];
+  const fixed = FIXED_HOLIDAYS.find(h => h.md === md && (!h.fromYear || y >= h.fromYear));
+  return fixed ? fixed.name : null;
+}
+function loadMonth(y,m){
+  const raw = localStorage.getItem(storageKey(y,m));
+  return raw ? JSON.parse(raw) : {};
+}
+function saveMonth(y,m,data){
+  localStorage.setItem(storageKey(y,m), JSON.stringify(data));
+}
+function isToday(y,m,d){
+  return y===today.getFullYear() && m===today.getMonth() && d===today.getDate();
+}
+function isPastOrToday(y,m,d){
+  const dt = new Date(y,m,d); dt.setHours(0,0,0,0);
+  const t = new Date(); t.setHours(0,0,0,0);
+  return dt <= t;
+}
+function actualMinutesFor(rec){
+  if(!rec || !rec.in || !rec.out) return null;
+  const inM = toMin(rec.in), outM = toMin(rec.out);
+  let diff = outM - inM;
+  if(diff <= 0) return 0;
+  if(diff > BREAK_MIN) diff -= BREAK_MIN;
+  return diff;
+}
+
+function render(){
+  const monthData = loadMonth(viewYear, viewMonth);
+  document.getElementById('monthLabel').textContent = `${viewYear}년 ${viewMonth+1}월`;
+
+  const daysInMonth = new Date(viewYear, viewMonth+1, 0).getDate();
+
+  // build table + accumulate stats
+  const tbody = document.getElementById('daysBody');
+  tbody.innerHTML = '';
+
+  let monthTargetMin = 0;       // total required for whole month (excluding off days)
+  let monthActualMin = 0;       // sum of completed days' actual (whole month, any completed day)
+  let balanceBeforeTodayMin = 0; // actual - required for days strictly before "today" (this month only)
+  let monthBalanceMin = 0;      // actual - required for every logged workday this month (includes today), used for the bottom sticky indicator
+
+  for(let d=1; d<=daysInMonth; d++){
+    const key = dateKey(viewYear, viewMonth, d);
+    const rec = monthData[key] || { in:'', out:'', off:false };
+    const weekend = isWeekend(viewYear, viewMonth, d);
+    const holidayName = getHolidayName(viewYear, viewMonth, d);
+    const workday = !weekend && !holidayName && !rec.off;
+    const requiredMin = workday ? WORK_MIN : 0;
+    const actualMin = actualMinutesFor(rec);
+
+    if(workday) monthTargetMin += requiredMin;
+    if(actualMin !== null) monthActualMin += actualMin;
+
+    const thisIsToday = isToday(viewYear, viewMonth, d);
+    const isBeforeToday = !thisIsToday && isPastOrToday(viewYear, viewMonth, d) &&
+      new Date(viewYear,viewMonth,d) < new Date(today.getFullYear(),today.getMonth(),today.getDate());
+
+    // 기록이 전혀 없는(출퇴근 미입력, 휴무 아님) 과거 근무일은 결근으로 간주하지 않고 집계에서 제외
+    if(isBeforeToday && workday && actualMin !== null){
+      balanceBeforeTodayMin += actualMin - requiredMin;
+    }
+    if(workday && actualMin !== null){
+      monthBalanceMin += actualMin - requiredMin;
+    }
+
+    const tr = document.createElement('tr');
+    if(thisIsToday) tr.classList.add('today');
+    if(weekend) tr.classList.add('weekend');
+    if(holidayName) tr.classList.add('weekend');
+
+    const diffMin = (actualMin !== null && workday) ? actualMin - requiredMin : null;
+    let diffCell = '-';
+    let diffClass = '';
+    if(diffMin !== null){
+      diffCell = (diffMin>=0?'+':'') + fmtHM(diffMin);
+      diffClass = diffMin >= 0 ? 'diff-pos' : 'diff-neg';
+    }
+
+    const weekdayCell = holidayName
+      ? `${WEEKDAYS[new Date(viewYear,viewMonth,d).getDay()]} <span title="${holidayName}">🇰🇷${holidayName}</span>`
+      : WEEKDAYS[new Date(viewYear,viewMonth,d).getDay()];
+
+    tr.innerHTML = `
+      <td>${d}일</td>
+      <td class="weekday-label">${weekdayCell}</td>
+      <td><input type="checkbox" class="off-toggle" data-day="${d}" ${rec.off?'checked':''} ${(weekend||holidayName)?'disabled':''}></td>
+      <td><input type="time" class="in-input" data-day="${d}" value="${rec.in||''}" ${rec.off?'disabled':''}></td>
+      <td><input type="time" class="out-input" data-day="${d}" value="${rec.out||''}" ${rec.off?'disabled':''}></td>
+      <td>${actualMin!==null? fmtHM(actualMin) : '-'}</td>
+      <td class="${diffClass}">${diffCell}</td>
+    `;
+    if(!weekend) tbody.appendChild(tr);
+  }
+
+  // wire up table inputs
+  tbody.querySelectorAll('.in-input').forEach(el=>{
+    el.addEventListener('change', ()=>{
+      updateRecord(el.dataset.day, {in: el.value});
+    });
+  });
+  tbody.querySelectorAll('.out-input').forEach(el=>{
+    el.addEventListener('change', ()=>{
+      updateRecord(el.dataset.day, {out: el.value});
+    });
+  });
+  tbody.querySelectorAll('.off-toggle').forEach(el=>{
+    el.addEventListener('change', ()=>{
+      updateRecord(el.dataset.day, {off: el.checked});
+    });
+  });
+
+  document.getElementById('monthTarget').textContent = fmtHM(monthTargetMin);
+  document.getElementById('monthActual').textContent = fmtHM(monthActualMin);
+
+  const balanceBox = document.getElementById('balanceBox');
+  if(balanceBeforeTodayMin === 0){
+    balanceBox.className = 'balance-box zero';
+    balanceBox.textContent = '어제까지 누적: 정확히 맞음 (0)';
+  } else if(balanceBeforeTodayMin > 0){
+    balanceBox.className = 'balance-box pos';
+    balanceBox.textContent = `어제까지 누적: +${fmtHM(balanceBeforeTodayMin)} 여유`;
+  } else {
+    balanceBox.className = 'balance-box neg';
+    balanceBox.textContent = `어제까지 누적: ${fmtHM(balanceBeforeTodayMin)} 부족`;
+  }
+
+  const stickyBalance = document.getElementById('stickyBalance');
+  if(monthBalanceMin === 0){
+    stickyBalance.className = 'sticky-balance zero';
+    stickyBalance.textContent = '이번 달 누적: 정확히 맞음 (0)';
+  } else if(monthBalanceMin > 0){
+    stickyBalance.className = 'sticky-balance pos';
+    stickyBalance.textContent = `이번 달 누적: +${fmtHM(monthBalanceMin)} 여유`;
+  } else {
+    stickyBalance.className = 'sticky-balance neg';
+    stickyBalance.textContent = `이번 달 누적: ${fmtHM(monthBalanceMin)} 부족`;
+  }
+
+  // today card
+  const todayCard = document.getElementById('todayCard');
+  const isCurrentMonthView = (viewYear===today.getFullYear() && viewMonth===today.getMonth());
+  if(isCurrentMonthView){
+    todayCard.style.display = '';
+    const d = today.getDate();
+    const key = dateKey(viewYear, viewMonth, d);
+    const rec = monthData[key] || {in:'',out:'',off:false};
+    document.getElementById('todayDateLabel').textContent = `${viewMonth+1}월 ${d}일 (${WEEKDAYS[today.getDay()]})`;
+    const inInput = document.getElementById('todayIn');
+    if(document.activeElement !== inInput) inInput.value = rec.in || '';
+
+    const todayHoliday = getHolidayName(viewYear, viewMonth, d);
+    computeTodayResult(rec.off, balanceBeforeTodayMin, todayHoliday);
+  } else {
+    todayCard.style.display = 'none';
+  }
+}
+
+function computeTodayResult(isOff, balanceBeforeTodayMin, holidayName){
+  const resultBox = document.getElementById('todayResult');
+  const inVal = document.getElementById('todayIn').value;
+
+  if(holidayName){
+    resultBox.innerHTML = `오늘은 공휴일(${holidayName})이에요.`;
+    return;
+  }
+  if(isOff){
+    resultBox.innerHTML = `오늘은 휴무일로 표시되어 있어요.`;
+    return;
+  }
+  if(!inVal){
+    resultBox.innerHTML = `출근 시간을 입력하면 퇴근 가능 시간을 계산해드려요.`;
+    return;
+  }
+
+  const inMin = toMin(inVal);
+  let target = WORK_MIN - balanceBeforeTodayMin;
+  let notes = [];
+  if(target < 0) target = 0;
+
+  let leaveMin = inMin + BREAK_MIN + target;
+
+  if(leaveMin < CORE_END){
+    notes.push(`코어타임(11:00~16:00) 준수를 위해 16:00 이전에는 퇴근할 수 없어요. (여유 ${fmtHM(CORE_END-leaveMin)}만큼 더 생겨요)`);
+    leaveMin = CORE_END;
+  }
+
+  let warn = '';
+  if(inMin > CORE_START){
+    warn = `⚠ 출근이 11:00 이후라 오늘 코어타임을 지키지 못했어요. 상황에 맞게 조정하세요.`;
+  }
+
+  const balanceLabel = balanceBeforeTodayMin===0
+    ? '누적 여유/부족 없음'
+    : (balanceBeforeTodayMin>0
+        ? `누적 여유 ${fmtHM(balanceBeforeTodayMin)} 반영해서 덜 채워도 됨`
+        : `누적 부족 ${fmtHM(balanceBeforeTodayMin)} 반영해서 더 채워야 함`);
+
+  const nextDay = leaveMin >= 24*60;
+  const leaveLabel = toHHMM(leaveMin % (24*60)) + (nextDay ? ' (다음날)' : '');
+
+  resultBox.innerHTML = `
+    오늘 목표 근무시간: <b>${fmtHM(target)}</b> (${balanceLabel})<br>
+    퇴근 가능 시간: <span class="big">${leaveLabel}</span>
+    ${notes.map(n=>`<div class="warn">${n}</div>`).join('')}
+    ${warn ? `<div class="warn">${warn}</div>` : ''}
+  `;
+}
+
+function updateRecord(day, patch){
+  const monthData = loadMonth(viewYear, viewMonth);
+  const key = dateKey(viewYear, viewMonth, Number(day));
+  const rec = monthData[key] || {in:'', out:'', off:false};
+  Object.assign(rec, patch);
+  monthData[key] = rec;
+  saveMonth(viewYear, viewMonth, monthData);
+  render();
+}
+
+document.getElementById('prevMonth').addEventListener('click', ()=>{
+  viewMonth--;
+  if(viewMonth<0){ viewMonth=11; viewYear--; }
+  render();
+});
+document.getElementById('nextMonth').addEventListener('click', ()=>{
+  viewMonth++;
+  if(viewMonth>11){ viewMonth=0; viewYear++; }
+  render();
+});
+document.getElementById('setNowBtn').addEventListener('click', ()=>{
+  const now = new Date();
+  document.getElementById('todayIn').value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  document.getElementById('todayIn').dispatchEvent(new Event('change'));
+});
+document.getElementById('todayIn').addEventListener('change', ()=>{
+  const d = today.getDate();
+  updateRecord(d, {in: document.getElementById('todayIn').value});
+});
+document.getElementById('todayIn').addEventListener('input', ()=>{
+  const monthData = loadMonth(viewYear, viewMonth);
+  const key = dateKey(viewYear, viewMonth, today.getDate());
+  const rec = monthData[key] || {};
+  // live preview without saving on every keystroke of native time picker (change already saves)
+});
+
+render();
+</script>
+</body>
+</html>
